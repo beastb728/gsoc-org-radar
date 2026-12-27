@@ -44,7 +44,7 @@ python3 -m http.server 8765 --directory site
 ## Caveats
 
 - A high score means newcomers are being merged, not that you'll be selected. Read the ideas list and talk to mentors.
-- Until Google announces the 2027 orgs (around 18 February 2027), the list shows the 2026 orgs. The collector picks up the new year automatically.
+- Until Google announces the 2027 orgs (around 18 February 2027), the list shows the 2026 orgs. The collector picks up the new year automatically. Meanwhile each org shows how likely it is to return, from GSoC history: about 4 in 5 orgs come back each year, a first-year org about half the time, and an org on a 6+ year streak about 90% of the time.
 - Measures are per GitHub owner, so a big umbrella org (Apache, say) is measured across all its repos.
 
 ## License

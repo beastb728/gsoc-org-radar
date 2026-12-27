@@ -56,6 +56,17 @@ header.top { display: flex; justify-content: space-between; align-items: baselin
 .slot select:focus-visible { outline-offset: 6px; }
 .lede { max-width: 62ch; color: var(--muted); font-size: 1.05rem; margin: 22px 0 0; }
 
+.pending {
+  max-width: 62ch; margin: 22px 0 0; padding: 12px 16px; border-left: 4px solid var(--merged);
+  background: var(--merged-soft); border-radius: 0 8px 8px 0; font-size: 1rem;
+}
+.pending[hidden] { display: none; }
+.back { margin-top: 4px; font-size: .86rem; color: var(--muted); }
+.back b { font-weight: 700; }
+.back .hi { color: var(--open); }
+.back .mid { color: var(--ink); }
+.back .lo { color: var(--warn); }
+
 .controls { display: flex; gap: 12px 20px; align-items: center; flex-wrap: wrap; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .controls input[type=search] {
   font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 240px; flex: 1 1 240px; max-width: 360px;
@@ -164,6 +175,7 @@ footer ul { padding-left: 18px; margin: 8px 0; }
       </select></span>
     </h1>
     <p class="lede" id="lede">Every GSoC organisation, ranked by how welcoming its GitHub is to newcomers right now: who gets merged, how fast, and where there's a beginner issue waiting for you.</p>
+    <p class="pending" id="pending" hidden></p>
   </section>
 
   <div class="controls">
@@ -199,6 +211,7 @@ footer ul { padding-left: 18px; margin: 8px 0; }
     <div>
       <h2>Things to know</h2>
       <p>Orgs that host code outside GitHub (GitLab, Gerrit, their own servers) appear without a score; check them by hand.</p>
+      <p id="return-note"></p>
       <p>A high score means newcomers are getting merged, not that you'll be selected. Read the ideas list and talk to mentors early.</p>
       <p>Data from Google's public GSoC archive and the GitHub API. Open source on <a href="https://github.com/beastb728/gsoc-org-radar">GitHub</a>.</p>
     </div>
@@ -225,6 +238,19 @@ function fmtHours(h) {
   return Math.round(h / 24) + " days";
 }
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function runLength(years) {
+  let n = 0;
+  while (years.includes(DATA.program_year - n)) n++;
+  return n;
+}
+function returnLine(o) {
+  const run = runLength(o.years);
+  const since = run === 1 ? `first GSoC in ${DATA.program_year}` : `in GSoC ${run} years running`;
+  if (DATA.announced || o.return_rate == null) return `<div class="back">${since[0].toUpperCase() + since.slice(1)}</div>`;
+  const [cls, label] = o.return_rate >= 0.85 ? ["hi", "Very likely back"]
+    : o.return_rate >= 0.7 ? ["mid", "Likely back"] : ["lo", "Might not return"];
+  return `<div class="back"><b class="${cls}">${label}</b> for ${DATA.upcoming_year}, ${since}</div>`;
+}
 const lastSlots = o => o.projects_by_year[DATA.program_year] ?? 0;
 
 function matches(o) {
@@ -265,7 +291,7 @@ function row(o) {
   return `<li class="org${open ? " open" : ""}" data-slug="${esc(o.slug)}">
     <button class="row" aria-expanded="${open}">
       <img class="logo" src="${esc(o.logo)}" alt="" loading="lazy" width="52" height="52">
-      <div><div class="name">${esc(o.name)}</div><div class="tagline">${esc(o.tagline)}</div><div class="tags">${tags}</div></div>
+      <div><div class="name">${esc(o.name)}</div><div class="tagline">${esc(o.tagline)}</div>${returnLine(o)}<div class="tags">${tags}</div></div>
       ${score}
       <div class="stats">
         <div class="stat${slow ? " slow" : ""}"><b>${fmtHours(g.median_merge_hours)}</b><small>typical merge</small></div>
@@ -282,6 +308,7 @@ function row(o) {
       <div>
         <h3>Accepted GSoC projects per year</h3>
         <div class="years">${years}</div>
+        ${!DATA.announced && o.return_rate != null ? `<p class="note">Orgs on a ${o.streak >= 6 ? "6+" : o.streak}-year streak came back the next year ${Math.round(o.return_rate * 100)}% of the time (GSoC history since 2016).</p>` : ""}
         <div class="links">
           ${o.ideas ? `<a href="${esc(o.ideas)}" target="_blank" rel="noopener">Project ideas</a>` : ""}
           ${o.guidance ? `<a href="${esc(o.guidance)}" target="_blank" rel="noopener">Contributor guide</a>` : ""}
@@ -350,6 +377,17 @@ async function init() {
   const d = DATA.measured_at ? new Date(DATA.measured_at) : null;
   $("#freshness").textContent = `GSoC ${DATA.program_year} orgs` + (d ? `, GitHub data from ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : "");
   $("#win").textContent = DATA.window_days;
+  const pct = DATA.overall_return_rate != null ? Math.round(DATA.overall_return_rate * 100) : null;
+  if (!DATA.announced) {
+    const pending = $("#pending");
+    pending.textContent = `Google announces the GSoC ${DATA.upcoming_year} organisations around 18 February. Until then you're seeing the ${DATA.program_year} orgs` +
+      (pct ? `: ${pct}% of ${DATA.program_year - 1}'s orgs came back in ${DATA.program_year}, and each org below shows how likely it is to return.` : ".") +
+      ` This page switches to the ${DATA.upcoming_year} list the morning after it's published.`;
+    pending.hidden = false;
+  }
+  $("#return-note").textContent = DATA.announced
+    ? `These are the confirmed GSoC ${DATA.program_year} organisations.`
+    : `"Likely back" comes from GSoC history: how often orgs on the same streak of consecutive years returned the following year. It's a guide, not a promise.`;
 
   $("#tech").onchange = e => { state.tech = e.target.value; render(); };
   $("#speed").onchange = e => { state.speed = +e.target.value || 0; render(); };

@@ -8,6 +8,7 @@ The score (0-100) is a weighted average of percentile ranks across all measured 
   10% GSoC years in the last five            (reliably returns)
 """
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,12 +33,46 @@ def percentile_ranks(values, lower_better=False):
     return out
 
 
+MAX_STREAK = 6
+
+
+def streak(years, upto):
+    """Consecutive GSoC years ending at `upto`, capped at MAX_STREAK."""
+    k = 0
+    while upto - k in years and k < MAX_STREAK:
+        k += 1
+    return k
+
+
+def return_rates(gsoc_orgs, all_years):
+    """How often an org on an n-year streak came back the next year, from GSoC history.
+
+    Only years with MAX_STREAK years of archive before them count, so a long
+    streak is never cut short by the archive's first year.
+    """
+    first = min(all_years)
+    counts = {}
+    for y in all_years[:-1]:
+        if y - MAX_STREAK < first - 1:
+            continue
+        for o in gsoc_orgs:
+            yrs = set(o["years"])
+            if y in yrs:
+                c = counts.setdefault(streak(yrs, y), [0, 0])
+                c[0] += 1
+                c[1] += (y + 1) in yrs
+    return {k: round(back / n, 2) for k, (n, back) in sorted(counts.items())}
+
+
 def main():
     gsoc = json.loads((ROOT / "data" / "gsoc_orgs.json").read_text())
     gh_path = ROOT / "data" / "github_metrics.json"
     gh = json.loads(gh_path.read_text()) if gh_path.exists() else {"orgs": {}}
     latest = gsoc["latest_year"]
     last5 = set(range(latest - 4, latest + 1))
+    rates = return_rates(gsoc["orgs"], gsoc["years"])
+    now = datetime.now(timezone.utc)
+    upcoming = now.year + 1 if now.month >= 9 else now.year  # the GSoC people are preparing for
 
     orgs = []
     for o in gsoc["orgs"]:
@@ -54,6 +89,8 @@ def main():
             "categories": o["categories"], "tech": o["tech_tags"], "topics": o["topic_tags"],
             "years": o["years"], "recent_years": len(last5 & set(o["years"])),
             "projects_by_year": recent, "total_projects": o["total_projects"],
+            "streak": streak(set(o["years"]), latest),
+            "return_rate": rates.get(streak(set(o["years"]), latest)),
             "github": o.get("github"), "gh": {k: v for k, v in m.items() if k != "rate_remaining"},
         })
 
@@ -70,7 +107,10 @@ def main():
         o["score"] = round(100 * sum(WEIGHTS[k] * v for k, v in parts.items() if v is not None) / total_w)
         o["score_parts"] = {k: (round(100 * v) if v is not None else None) for k, v in parts.items()}
 
-    out = {"program_year": latest, "measured_at": gh.get("measured_at"),
+    prev = [o for o in gsoc["orgs"] if latest - 1 in o["years"]]
+    overall = round(sum(latest in o["years"] for o in prev) / len(prev), 2) if prev else None
+    out = {"program_year": latest, "upcoming_year": upcoming, "announced": latest >= upcoming,
+           "return_rates": rates, "overall_return_rate": overall, "measured_at": gh.get("measured_at"),
            "window_days": gh.get("window_days", 90), "weights": WEIGHTS, "orgs": orgs}
     (ROOT / "site").mkdir(exist_ok=True)
     (ROOT / "site" / "data.json").write_text(json.dumps(out, separators=(",", ":")))
