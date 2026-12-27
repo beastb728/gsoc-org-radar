@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GSoC Org Radar: find orgs that merge newcomers fast</title>
+<meta name="description" content="Compare Google Summer of Code organisations by how quickly they merge outside contributors, how many beginner issues are open, and how often they return to GSoC.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #F6F7FB;
+  --ink: #1B2340;
+  --muted: #586080;
+  --line: #DDE1EC;
+  --merged: #7A3EE0;
+  --merged-soft: #EEE6FD;
+  --open: #1F7A48;
+  --open-soft: #E2F3E9;
+  --warn: #9A5B00;
+  --display: "Bricolage Grotesque", system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html { background: var(--paper); color: var(--ink); }
+body { margin: 0; font: 16px/1.5 var(--body); }
+a { color: var(--merged); }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--merged); outline-offset: 2px; border-radius: 4px; }
+
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+
+header.top { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 28px 0 0; flex-wrap: wrap; }
+.brand { font: 600 1.05rem var(--display); letter-spacing: -0.01em; }
+.brand span { color: var(--merged); }
+.freshness { color: var(--muted); font-size: .9rem; }
+
+/* The sentence filter: the one loud thing on the page */
+.ask { padding: 56px 0 28px; }
+.ask h1 {
+  font: 800 clamp(2rem, 5.2vw, 3.9rem)/1.12 var(--display);
+  letter-spacing: -0.035em; margin: 0; max-width: 17ch;
+}
+.slot { position: relative; display: inline-block; }
+.slot select {
+  appearance: none; -webkit-appearance: none; font: inherit; letter-spacing: inherit; color: var(--merged);
+  background: transparent; border: 0; border-bottom: .09em solid currentColor; padding: 0 .55em 0 0; margin: 0;
+  cursor: pointer; border-radius: 0;
+}
+.slot::after {
+  content: ""; position: absolute; right: .05em; top: 50%; width: .22em; height: .22em;
+  border-right: .06em solid var(--merged); border-bottom: .06em solid var(--merged);
+  transform: translateY(-75%) rotate(45deg); pointer-events: none;
+}
+.slot select:focus-visible { outline-offset: 6px; }
+.lede { max-width: 62ch; color: var(--muted); font-size: 1.05rem; margin: 22px 0 0; }
+
+.controls { display: flex; gap: 12px 20px; align-items: center; flex-wrap: wrap; padding: 18px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.controls input[type=search] {
+  font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); min-width: 240px; flex: 1 1 240px; max-width: 360px;
+}
+.sort { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.sort span { color: var(--muted); margin-right: 4px; }
+.sort button {
+  font: inherit; font-size: .92rem; border: 1px solid var(--line); background: #fff; color: var(--ink);
+  padding: 6px 12px; border-radius: 999px; cursor: pointer;
+}
+.sort button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.count { margin-left: auto; color: var(--muted); font-size: .92rem; }
+
+/* Org list */
+ol.orgs { list-style: none; margin: 0; padding: 0; }
+.org { border-bottom: 1px solid var(--line); }
+.org > button.row {
+  all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 128px repeat(3, 96px); gap: 18px; align-items: center; padding: 16px 4px;
+}
+.org > button.row:hover { background: #fff; }
+.org > button.row:focus-visible { outline: 3px solid var(--merged); outline-offset: -3px; }
+.logo { width: 52px; height: 52px; border-radius: 10px; background: #fff; border: 1px solid var(--line); object-fit: contain; padding: 5px; }
+.name { font: 600 1.15rem/1.25 var(--display); letter-spacing: -0.01em; }
+.tagline { color: var(--muted); font-size: .93rem; margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.tags { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.tag { font-size: .8rem; padding: 1px 8px; border-radius: 999px; background: #fff; border: 1px solid var(--line); color: var(--muted); }
+.tag.hit { background: var(--merged-soft); border-color: transparent; color: var(--merged); font-weight: 700; }
+
+.score { display: flex; align-items: center; gap: 10px; }
+.score b { font: 800 1.6rem/1 var(--display); min-width: 2ch; font-variant-numeric: tabular-nums; }
+.meter { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; background: var(--merged); }
+.score.none b { color: var(--muted); font-size: 1rem; font-weight: 600; }
+
+.stat { font-variant-numeric: tabular-nums; }
+.stat b { display: block; font: 600 1.15rem/1.2 var(--display); }
+.stat small { color: var(--muted); font-size: .8rem; line-height: 1.25; display: block; }
+.stat.gfi b { color: var(--open); }
+.stat.slow b { color: var(--warn); }
+
+.head { display: grid; grid-template-columns: 52px minmax(0, 1fr) 128px repeat(3, 96px); gap: 18px; padding: 14px 4px 8px; color: var(--muted); font-size: .85rem; }
+
+/* Expanded detail */
+.detail { display: none; padding: 4px 4px 24px 70px; grid-template-columns: 1.2fr 1fr; gap: 32px; }
+.org.open .detail { display: grid; }
+.detail h3 { font: 600 1rem var(--display); margin: 0 0 10px; }
+.parts { display: grid; gap: 8px; }
+.part { display: grid; grid-template-columns: 1fr 120px 36px; gap: 10px; align-items: center; font-size: .9rem; }
+.part .meter { height: 6px; }
+.part .meter i { background: var(--ink); }
+.part em { font-style: normal; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.years { display: flex; align-items: flex-end; gap: 10px; height: 92px; margin-bottom: 6px; }
+.yr { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: .78rem; color: var(--muted); flex: 1; }
+.yr .bar { width: 100%; max-width: 34px; background: var(--merged); border-radius: 3px 3px 0 0; min-height: 2px; }
+.yr .bar.zero { background: var(--line); }
+.yr span { font-variant-numeric: tabular-nums; }
+.links { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 14px; font-size: .95rem; }
+.note { color: var(--muted); font-size: .88rem; margin-top: 10px; }
+
+.empty { padding: 48px 4px; color: var(--muted); }
+.empty button { font: inherit; color: var(--merged); background: none; border: 0; text-decoration: underline; cursor: pointer; padding: 0; }
+
+footer { margin: 64px 0 48px; padding-top: 24px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 40px; color: var(--muted); font-size: .95rem; }
+footer h2 { font: 600 1.1rem var(--display); color: var(--ink); margin: 0 0 8px; }
+footer ul { padding-left: 18px; margin: 8px 0; }
+
+@media (max-width: 860px) {
+  .head { display: none; }
+  .org > button.row { grid-template-columns: 44px minmax(0, 1fr) 72px; row-gap: 10px; }
+  .logo { width: 44px; height: 44px; }
+  .score { flex-direction: column; align-items: flex-end; gap: 4px; }
+  .score .meter { width: 100%; }
+  .stat { grid-column: span 1; }
+  .org > button.row .stats { grid-column: 2 / -1; display: flex; gap: 20px; }
+  .detail { padding-left: 4px; grid-template-columns: 1fr; }
+  footer { grid-template-columns: 1fr; }
+  .count { margin-left: 0; }
+}
+@media (min-width: 861px) {
+  .stats { display: contents; }
+  .stat small { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }  /* column headers label them */
+}
+@media (prefers-reduced-motion: no-preference) {
+  .meter i { transition: width .35s ease; }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">GSoC Org <span>Radar</span></div>
+    <div class="freshness" id="freshness"></div>
+  </header>
+
+  <section class="ask" aria-labelledby="ask">
+    <h1 id="ask">I write
+      <span class="slot"><select id="tech" aria-label="Language or technology you work with"></select></span>
+      and want my PR merged in
+      <span class="slot"><select id="speed" aria-label="How fast you want pull requests merged">
+        <option value="">any time</option>
+        <option value="24">a day</option>
+        <option value="72">three days</option>
+        <option value="168" selected>a week</option>
+        <option value="336">two weeks</option>
+      </select></span>
+    </h1>
+    <p class="lede" id="lede">Every GSoC organisation, ranked by how welcoming its GitHub is to newcomers right now: who gets merged, how fast, and where there's a beginner issue waiting for you.</p>
+  </section>
+
+  <div class="controls">
+    <input type="search" id="q" placeholder="Search orgs, topics or tags" aria-label="Search organisations">
+    <div class="sort" role="group" aria-label="Sort by">
+      <span>Sort by</span>
+      <button data-sort="score" aria-pressed="true">Newcomer score</button>
+      <button data-sort="merge" aria-pressed="false">Fastest merge</button>
+      <button data-sort="gfi" aria-pressed="false">Beginner issues</button>
+      <button data-sort="slots" aria-pressed="false">Most projects</button>
+    </div>
+    <div class="count" id="count" aria-live="polite"></div>
+  </div>
+
+  <div class="head" aria-hidden="true">
+    <div></div><div>Organisation</div><div>Newcomer score</div><div>Typical merge</div><div>Free beginner issues</div><div>Projects last GSoC</div>
+  </div>
+  <ol class="orgs" id="orgs"></ol>
+
+  <footer id="how">
+    <div>
+      <h2>How the score works</h2>
+      <p>Each org gets a percentile rank on five measures, combined into a score out of 100:</p>
+      <ul>
+        <li>30%: outside contributors among its last 100 merged PRs</li>
+        <li>25%: typical (median) time from opening to merge for those outside PRs</li>
+        <li>20%: open good-first-issues nobody is assigned to</li>
+        <li>15%: share of merged PRs that came from outside the core team</li>
+        <li>10%: GSoC years in the last five</li>
+      </ul>
+      <p>Bots are left out. Measures come from the GitHub owner the org links to, over the last <span id="win">90</span> days.</p>
+    </div>
+    <div>
+      <h2>Things to know</h2>
+      <p>Orgs that host code outside GitHub (GitLab, Gerrit, their own servers) appear without a score; check them by hand.</p>
+      <p>A high score means newcomers are getting merged, not that you'll be selected. Read the ideas list and talk to mentors early.</p>
+      <p>Data from Google's public GSoC archive and the GitHub API. Open source on <a href="https://github.com/beastb728/gsoc-org-radar">GitHub</a>.</p>
+    </div>
+  </footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const state = { tech: "", speed: 168, q: "", sort: "score", open: new Set() };
+let DATA = null;
+
+const PART_LABELS = {
+  outside_authors: "Outside contributors merged",
+  median_merge_hours: "Merge speed",
+  gfi_unassigned: "Free beginner issues",
+  outside_share: "Share of PRs from outsiders",
+  recent_years: "GSoC track record",
+};
+
+function fmtHours(h) {
+  if (h == null) return "–";
+  if (h < 1) return "< 1 hr";
+  if (h < 48) return Math.round(h) + " hrs";
+  return Math.round(h / 24) + " days";
+}
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const lastSlots = o => o.projects_by_year[DATA.program_year] ?? 0;
+
+function matches(o) {
+  if (state.tech && !o.tech.includes(state.tech)) return false;
+  if (state.speed) {
+    const h = o.gh.median_merge_hours;
+    if (h != null && h > state.speed) return false;  // unknown merge times stay listed
+  }
+  if (state.q) {
+    const hay = [o.name, o.tagline, ...o.tech, ...o.topics, ...o.categories].join(" ").toLowerCase();
+    if (!state.q.split(/\s+/).every(w => hay.includes(w))) return false;
+  }
+  return true;
+}
+
+const SORTS = {
+  score: (a, b) => (b.score ?? -1) - (a.score ?? -1),
+  merge: (a, b) => (a.gh.median_merge_hours ?? 1e9) - (b.gh.median_merge_hours ?? 1e9),
+  gfi: (a, b) => (b.gh.gfi_unassigned ?? -1) - (a.gh.gfi_unassigned ?? -1),
+  slots: (a, b) => lastSlots(b) - lastSlots(a),
+};
+
+function row(o) {
+  const g = o.gh, hasGh = g && g.scope;
+  const tags = o.tech.slice(0, 6).map(t => `<span class="tag${t === state.tech ? " hit" : ""}">${esc(t)}</span>`).join("");
+  const score = o.score == null
+    ? `<div class="score none"><b>${o.github ? "No data" : "Not on GitHub"}</b></div>`
+    : `<div class="score"><b>${o.score}</b><div class="meter"><i style="width:${o.score}%"></i></div></div>`;
+  const slow = g.median_merge_hours > 336;
+  const maxP = Math.max(1, ...Object.values(o.projects_by_year));
+  const years = Object.entries(o.projects_by_year).map(([y, n]) =>
+    `<div class="yr"><span>${n}</span><div class="bar${n ? "" : " zero"}" style="height:${Math.max(2, 60 * n / maxP)}px"></div><span>${y}</span></div>`).join("");
+  const parts = o.score_parts ? Object.entries(o.score_parts).map(([k, v]) =>
+    `<div class="part"><span>${PART_LABELS[k]}</span><div class="meter"><i style="width:${v ?? 0}%"></i></div><em>${v ?? "–"}</em></div>`).join("") : "";
+  const ghUrl = o.github ? `https://github.com/${o.github.owner}${o.github.repo ? "/" + o.github.repo : ""}` : null;
+  const gfiUrl = hasGh ? `https://github.com/search?type=issues&q=${encodeURIComponent(g.scope + ' is:issue is:open no:assignee label:"good first issue"')}` : null;
+  const open = state.open.has(o.slug);
+  return `<li class="org${open ? " open" : ""}" data-slug="${esc(o.slug)}">
+    <button class="row" aria-expanded="${open}">
+      <img class="logo" src="${esc(o.logo)}" alt="" loading="lazy" width="52" height="52">
+      <div><div class="name">${esc(o.name)}</div><div class="tagline">${esc(o.tagline)}</div><div class="tags">${tags}</div></div>
+      ${score}
+      <div class="stats">
+        <div class="stat${slow ? " slow" : ""}"><b>${fmtHours(g.median_merge_hours)}</b><small>typical merge</small></div>
+        <div class="stat gfi"><b>${g.gfi_unassigned ?? "–"}</b><small>free beginner issues</small></div>
+        <div class="stat"><b>${lastSlots(o)}</b><small>projects in ${DATA.program_year}</small></div>
+      </div>
+    </button>
+    <div class="detail">
+      <div>
+        <h3>${o.score_parts ? "What makes up the score" : "No GitHub measures yet"}</h3>
+        ${parts ? `<div class="parts">${parts}</div>` : `<p class="note">${o.github ? "GitHub data could not be read for this org." : "This org hosts its code outside GitHub, so it has no score. Check its contribution guide directly."}</p>`}
+        ${hasGh ? `<p class="note">${g.outside_authors} outside contributors in its last ${g.sample_size} merged PRs (bots excluded); ${g.prs_merged_90d.toLocaleString()} PRs merged in the last ${DATA.window_days} days.</p>` : ""}
+      </div>
+      <div>
+        <h3>Accepted GSoC projects per year</h3>
+        <div class="years">${years}</div>
+        <div class="links">
+          ${o.ideas ? `<a href="${esc(o.ideas)}" target="_blank" rel="noopener">Project ideas</a>` : ""}
+          ${o.guidance ? `<a href="${esc(o.guidance)}" target="_blank" rel="noopener">Contributor guide</a>` : ""}
+          ${gfiUrl ? `<a href="${esc(gfiUrl)}" target="_blank" rel="noopener">Beginner issues</a>` : ""}
+          ${ghUrl ? `<a href="${esc(ghUrl)}" target="_blank" rel="noopener">GitHub</a>` : ""}
+          <a href="https://summerofcode.withgoogle.com/programs/${DATA.program_year}/organizations/${esc(o.slug)}" target="_blank" rel="noopener">GSoC page</a>
+        </div>
+      </div>
+    </div>
+  </li>`;
+}
+
+// Size each sentence dropdown to its chosen word, so the underline hugs the text.
+const sizer = document.createElement("span");
+sizer.style.cssText = "position:absolute;visibility:hidden;white-space:pre;font:inherit;letter-spacing:inherit";
+function fitSelects() {
+  document.querySelectorAll(".slot select").forEach(sel => {
+    sel.parentElement.appendChild(sizer);
+    sizer.textContent = sel.options[sel.selectedIndex]?.text || "";
+    sel.style.width = `calc(${sizer.offsetWidth}px + .6em)`;
+    sizer.remove();
+  });
+}
+
+function render() {
+  fitSelects();
+  const list = DATA.orgs.filter(matches).sort(SORTS[state.sort]);
+  $("#count").textContent = `${list.length} of ${DATA.orgs.length} orgs`;
+  $("#orgs").innerHTML = list.length ? list.map(row).join("")
+    : `<li class="empty">No org matches all of that. <button id="reset">Widen the merge time to any time</button> or clear the search.</li>`;
+  const reset = $("#reset");
+  if (reset) reset.onclick = () => { $("#speed").value = ""; state.speed = 0; render(); };
+  const params = new URLSearchParams();
+  if (state.tech) params.set("tech", state.tech);
+  if (state.speed !== 168) params.set("merge", state.speed || "any");
+  if (state.q) params.set("q", state.q);
+  if (state.sort !== "score") params.set("sort", state.sort);
+  history.replaceState(null, "", params.toString() ? "?" + params : location.pathname);
+}
+
+$("#orgs").addEventListener("click", e => {
+  const btn = e.target.closest("button.row");
+  if (!btn) return;
+  const li = btn.parentElement, slug = li.dataset.slug;
+  const open = !state.open.has(slug);
+  open ? state.open.add(slug) : state.open.delete(slug);
+  li.classList.toggle("open", open);
+  btn.setAttribute("aria-expanded", open);
+});
+
+async function init() {
+  DATA = await (await fetch("data.json")).json();
+  const counts = {};
+  DATA.orgs.forEach(o => o.tech.forEach(t => counts[t] = (counts[t] || 0) + 1));
+  const techs = Object.entries(counts).filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).map(([t]) => t);
+  $("#tech").innerHTML = `<option value="">anything</option>` + techs.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("");
+
+  const p = new URLSearchParams(location.search);
+  if (p.get("tech") && techs.includes(p.get("tech"))) state.tech = p.get("tech");
+  if (p.has("merge")) state.speed = p.get("merge") === "any" ? 0 : +p.get("merge") || 168;
+  if (p.get("q")) state.q = p.get("q").toLowerCase();
+  if (SORTS[p.get("sort")]) state.sort = p.get("sort");
+  $("#tech").value = state.tech; $("#speed").value = state.speed ? String(state.speed) : ""; $("#q").value = state.q;
+  document.querySelectorAll(".sort button").forEach(b => b.setAttribute("aria-pressed", b.dataset.sort === state.sort));
+
+  const d = DATA.measured_at ? new Date(DATA.measured_at) : null;
+  $("#freshness").textContent = `GSoC ${DATA.program_year} orgs` + (d ? `, GitHub data from ${d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : "");
+  $("#win").textContent = DATA.window_days;
+
+  $("#tech").onchange = e => { state.tech = e.target.value; render(); };
+  $("#speed").onchange = e => { state.speed = +e.target.value || 0; render(); };
+  $("#q").oninput = e => { state.q = e.target.value.trim().toLowerCase(); render(); };
+  document.querySelectorAll(".sort button").forEach(b => b.onclick = () => {
+    state.sort = b.dataset.sort;
+    document.querySelectorAll(".sort button").forEach(x => x.setAttribute("aria-pressed", x === b));
+    render();
+  });
+  render();
+  document.fonts?.ready.then(fitSelects);  // re-measure once the display font arrives
+  addEventListener("resize", fitSelects);
+}
+init().catch(err => {
+  $("#orgs").innerHTML = `<li class="empty">The org data didn't load (${esc(err.message)}). Reload the page to try again.</li>`;
+});
+</script>
+</body>
+</html>

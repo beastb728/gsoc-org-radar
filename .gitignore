@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+cache/
+*.pyc
+.env
+*.partial.json
+.claude/
