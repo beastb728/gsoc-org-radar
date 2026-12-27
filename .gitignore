@@ -5,3 +5,5 @@ cache/
 .env
 *.partial.json
 .claude/
+data/
+site/data.json
