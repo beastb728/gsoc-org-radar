@@ -78,10 +78,32 @@ query($gfi:String!, $gfiFree:String!, $merged:String!, $opened:String!) {
     nodes { ... on PullRequest {
       authorAssociation createdAt mergedAt
       author { __typename login }
+      mergedBy { login }
     } }
   }
   rateLimit { remaining resetAt }
 }"""
+
+
+MEMBERS_Q = """
+query($login:String!){ organization(login:$login){ membersWithRole(first:100){ nodes { login } } } }"""
+
+
+def insiders_for(tok, scope, prs):
+    """Logins that belong to the core team: public org members, the owning user,
+    and anyone who merged a PR in the sample (only maintainers can merge).
+
+    GitHub's authorAssociation alone labels many maintainers CONTRIBUTOR
+    (private org membership), which made some orgs look faster than they are.
+    """
+    kind, login = scope.split(":", 1)
+    people = {login.lower()}
+    if kind == "org":
+        data = graphql(tok, MEMBERS_Q, {"login": login})
+        org = (data.get("data") or {}).get("organization") or {}
+        people |= {n["login"].lower() for n in (org.get("membersWithRole") or {}).get("nodes", [])}
+    people |= {pr["mergedBy"]["login"].lower() for pr in prs if pr.get("mergedBy")}
+    return people
 
 
 def scope_for(tok, gh):
@@ -107,13 +129,15 @@ def measure(tok, scope):
     if not d:
         return {"error": str(data.get("errors"))[:200]}
 
+    prs = [pr for pr in d["merged"]["nodes"] if pr]
+    insiders = insiders_for(tok, scope, prs)
     humans, outside_hours, outside_authors = 0, [], set()
-    for pr in d["merged"]["nodes"]:
+    for pr in prs:
         author = pr.get("author") or {}
         if author.get("__typename") == "Bot" or author.get("login", "").endswith("[bot]"):
             continue
         humans += 1
-        if pr["authorAssociation"] in OUTSIDE:
+        if pr["authorAssociation"] in OUTSIDE and author.get("login", "").lower() not in insiders:
             outside_authors.add(author.get("login"))
             created = datetime.fromisoformat(pr["createdAt"].replace("Z", "+00:00"))
             merged = datetime.fromisoformat(pr["mergedAt"].replace("Z", "+00:00"))

@@ -20,7 +20,7 @@ For each org, from the GitHub owner it links to, over the last 90 days:
 | Share of merged PRs from outsiders | The project isn't only its own maintainers |
 | GSoC years in the last five | It reliably comes back |
 
-These become a **newcomer score** out of 100 (a weighted average of percentile ranks). The weights are in [`collect/build.py`](collect/build.py). Bots are excluded. Orgs hosted outside GitHub are listed without a score.
+These become a **newcomer score** out of 100 (a weighted average of percentile ranks). The weights are in [`collect/build.py`](collect/build.py). An outside contributor is anyone who isn't a public org member and didn't merge any PR in the sample (GitHub's own "contributor" label often includes maintainers with private membership). Bots are excluded. Orgs hosted outside GitHub are listed without a score.
 
 GSoC history (years, accepted projects per year, tags, ideas lists) comes from Google's public GSoC archive, back to 2016.
 
